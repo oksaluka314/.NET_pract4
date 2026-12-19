@@ -2,27 +2,35 @@
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Unicode;
 
 record Student(string Name, string Group);
 
 record Grade(string StudentName, string Subject, int Score);
 
-record RatingRow(string Name, string Group, double? Average, string Note);
+record RatingRow(
+    int Place,
+    string Name,
+    string Group,
+    double? Average,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Note);
+
+record RatingReport(DateTime CreatedAt, int StudentsCount, int GradesCount, List<RatingRow> Rating);
 
 class Program
 {
     static readonly List<Student> Students = new()
     {
-        new("Бондаренко Ірина", "КН-31"),
-        new("Гнатюк Максим", "КН-31"),
-        new("Дмитренко Олег", "КН-31"),
-        new("Коваль Анна", "КН-31"),
-        new("Левченко Софія", "КН-32"),
-        new("Мельник Андрій", "КН-32"),
-        new("Петренко Юлія", "КН-32"),
-        new("Савчук Денис", "КН-33"),
-        new("Ткаченко Марія", "КН-33")
+        new("Бондаренко Ірина", "ПІ-24Б"),
+        new("Гнатюк Максим", "КІ-24Б"),
+        new("Дмитренко Олег", "БС-24б"),
+        new("Коваль Анна", "ПІ-25б"),
+        new("Левченко Софія", "КІ-25б"),
+        new("Мельник Андрій", "БС-25б"),
+        new("Петренко Юлія", "ПІ-26б"),
+        new("Савчук Денис", "КІ-26б"),
+        new("Ткаченко Марія", "БС-26б")
     };
 
     static List<Grade> _grades = new();
@@ -155,7 +163,7 @@ class Program
             .OrderByDescending(x => x.Average.HasValue)
             .ThenByDescending(x => x.Average)
             .ThenBy(x => x.Name)
-            .Select(x => new RatingRow(x.Name, x.Group, x.Average, x.Average.HasValue ? "" : "немає оцінок"))
+            .Select((x, i) => new RatingRow(i + 1, x.Name, x.Group, x.Average, x.Average.HasValue ? null : "немає оцінок"))
             .ToList();
     }
 
@@ -163,11 +171,10 @@ class Program
     {
         if (!EnsureLoaded()) return;
 
-        int place = 1;
         foreach (RatingRow row in BuildRating())
         {
-            string average = row.Average.HasValue ? $"{row.Average:F2}" : row.Note;
-            Console.WriteLine($"{place++,2}. {row.Name,-20} {row.Group,-6} {average}");
+            string average = row.Average.HasValue ? $"{row.Average:F2}" : row.Note ?? "";
+            Console.WriteLine($"{row.Place,2}. {row.Name,-20} {row.Group,-6} {average}");
         }
     }
 
@@ -267,17 +274,22 @@ class Program
         string path = ReadString("Ім'я файлу (Enter – rating.json): ").Trim();
         if (path.Length == 0)
             path = "rating.json";
+        else if (!path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            path += ".json";
 
         JsonSerializerOptions options = new()
         {
             WriteIndented = true,
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
             Encoder = JavaScriptEncoder.Create(UnicodeRanges.All)
         };
 
+        RatingReport report = new(DateTime.Now, Students.Count, _grades.Count, BuildRating());
+
         try
         {
-            string json = JsonSerializer.Serialize(BuildRating(), options);
-            await File.WriteAllTextAsync(path, json);
+            string json = JsonSerializer.Serialize(report, options);
+            await File.WriteAllTextAsync(path, json, new UTF8Encoding(false));
             Console.WriteLine($"Рейтинг збережено у файл {Path.GetFullPath(path)}");
         }
         catch (IOException ex)
